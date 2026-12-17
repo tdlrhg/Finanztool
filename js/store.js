@@ -24,6 +24,7 @@
       ausgabenZeilen: [], // wie einnahmenZeilen, für die Ausgaben-Tabelle
       ausgabenSonstigeDeaktiviert: false,
       einnahmenSonstigeDeaktiviert: false, // "Sonstige Einnahmen"-Zeile aus der Summe ausblenden
+      eingangUebernommen: [], // IDs der Einträge aus der Eingangsdatei, die schon übernommen wurden (auch wenn die Buchung später gelöscht wird)
     };
   }
 
@@ -105,6 +106,7 @@
     normalized.erstattungen = Array.isArray(normalized.erstattungen) ? normalized.erstattungen : [];
     normalized.ausgabenZeilen = Array.isArray(normalized.ausgabenZeilen) ? normalized.ausgabenZeilen : [];
     normalized.ausgabenSonstigeDeaktiviert = !!normalized.ausgabenSonstigeDeaktiviert;
+    normalized.eingangUebernommen = Array.isArray(normalized.eingangUebernommen) ? normalized.eingangUebernommen : [];
     normalized.kategorien = Array.isArray(normalized.kategorien) ? normalized.kategorien : [];
     normalized.mietKategorien = Array.isArray(normalized.mietKategorien) ? normalized.mietKategorien : [];
     // Einmalig: Buchungen auf Mietkonten verlieren ihre bisherigen (privaten)
@@ -289,6 +291,13 @@
     if (!istMietKategorie(kategorie)) state.mietKategorien.push(kategorie);
     save();
     return kategorie;
+  }
+
+  // ── Eingangsdatei ──
+  function merkeEingangIds(ids) {
+    const bekannt = new Set(state.eingangUebernommen);
+    ids.forEach(id => { if (id && !bekannt.has(id)) { state.eingangUebernommen.push(id); bekannt.add(id); } });
+    save();
   }
 
   function istTransfer(t) {
@@ -894,6 +903,7 @@
   window.updateTransaktion = updateTransaktion;
   window.deleteTransaktion = deleteTransaktion;
   window.istTransfer = istTransfer;
+  window.merkeEingangIds = merkeEingangIds;
   window.canonicalEmpfaenger = canonicalEmpfaenger;
   window.mergeEmpfaenger = mergeEmpfaenger;
   window.deleteEmpfaengerAlias = deleteEmpfaengerAlias;

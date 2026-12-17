@@ -18,6 +18,10 @@ body { font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; back
 .topbar { background: linear-gradient(135deg, #0f1a18 0%, #0b544e 55%, #0f766e 100%); color: #fff; height: 52px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 16px rgba(15,118,110,.4); position: sticky; top: 0; z-index: 100; }
 .topbar-title { font-size: 17px; font-weight: 700; font-family: 'Playfair Display', serif; letter-spacing: .02em; background: linear-gradient(90deg, #ffffff 0%, #5eead4 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 .topbar-right { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .85; }
+.eingang-btn { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 3px 9px; font: inherit; font-weight: 600; cursor: pointer; margin-right: 10px; }
+.eingang-btn:hover { background: rgba(255,255,255,.26); }
+.eingang-info { margin-right: 10px; font-weight: 600; }
+.eingang-info a { color: #fde68a; }
 .save-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; display: inline-block; }
 
 .app { display: flex; min-height: calc(100vh - 52px); }

@@ -70,6 +70,8 @@
       ]),
     ]));
 
+    root.appendChild(buildEingangCard());
+
     root.appendChild(mk('div.card', {}, [
       mk('h2', { text: 'Daten zurücksetzen' }),
       mk('div.sub', { text: 'Löscht alle lokal gespeicherten Finanzdaten in diesem Browser.' }),
@@ -80,6 +82,55 @@
         }
       }, 'danger'),
     ]));
+  }
+
+  // Eingangsordner: dort legt z. B. Claude Bargeld-Buchungen als JSON ab,
+  // das Tool übernimmt sie beim Öffnen (siehe js/eingang.js).
+  function buildEingangCard() {
+    const card = mk('div.card', {}, [mk('h2', { text: 'Eingang (Buchungen aus einer Datei)' })]);
+    const body = mk('div');
+    card.appendChild(body);
+
+    async function zeichnen() {
+      clear(body);
+      if (!eingangUnterstuetzt()) {
+        body.appendChild(mk('div.sub', { text: 'Dieser Browser kann keine Ordner verbinden. Das geht in Edge oder Chrome.' }));
+        return;
+      }
+      const handle = await eingangLadeHandle();
+      body.appendChild(mk('div.sub', { text: 'Das Tool liest beim Öffnen die Datei finanztool-eingang.json aus diesem Ordner, übernimmt jeden Eintrag einmal und schreibt finanztool-status.json zurück.' }));
+      if (!handle) {
+        body.appendChild(btn('Ordner wählen', async () => {
+          try { await eingangOrdnerWaehlen(); await eingangAbrufen(true); } catch (e) { /* Auswahl abgebrochen */ }
+          zeichnen();
+        }));
+        return;
+      }
+      const r = eingangErgebnis();
+      body.appendChild(mk('p', { style: 'margin-bottom:10px' }, [tx('Verbundener Ordner: '), mk('strong', { text: handle.name })]));
+      if (r && r.status === 'ok') {
+        body.appendChild(mk('p', { style: 'margin-bottom:10px', text: `Zuletzt abgerufen: ${r.zeit.toLocaleString('de-DE')}, ${r.neu} neu übernommen. Insgesamt übernommen: ${getState().eingangUebernommen.length}.` }));
+      } else if (r && r.status === 'keine-erlaubnis') {
+        body.appendChild(mk('p', { style: 'margin-bottom:10px', text: 'Der Browser braucht noch deine Erlaubnis für den Ordner.' }));
+      } else if (r && r.status === 'fehler') {
+        body.appendChild(mk('p', { style: 'margin-bottom:10px; color:var(--red)', text: r.meldung }));
+      }
+      const fehler = r && r.fehler ? r.fehler : [];
+      if (fehler.length) {
+        body.appendChild(mk('ul', { style: 'margin:0 0 10px 18px' }, fehler.map(f => mk('li', { text: `${f.id}: ${f.grund}` }))));
+      }
+      body.appendChild(mk('div.row', {}, [
+        btn('Jetzt abrufen', async () => { await eingangAbrufen(true); zeichnen(); }),
+        btn('Anderen Ordner wählen', async () => {
+          try { await eingangOrdnerWaehlen(); await eingangAbrufen(true); } catch (e) { /* abgebrochen */ }
+          zeichnen();
+        }, 'sec'),
+        btn('Verbindung trennen', async () => { await eingangOrdnerTrennen(); zeichnen(); }, 'sec'),
+      ]));
+    }
+
+    zeichnen();
+    return card;
   }
 
   function buildAutomatisierungsregeln() {
