@@ -11,7 +11,7 @@
 //     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)",
 //     "pruefeDoppelt": true (Kontoauszug-Zeile: überspringen, wenn Konto + Datum + Betrag schon da) } ],
 //   "aenderungen": [ { "id": "eindeutig", "ziel": "<id einer Eingang-Buchung>",
-//     "kategorie": "…" (usw.), "positionen": [{betrag, beschreibung, kategorie}] oder "loeschen": true } ] }
+//     "kategorie": "…" (usw.), "neueUnterkategorie": true (legt sie an), "positionen": [{betrag, beschreibung, kategorie}] oder "loeschen": true } ] }
 // Geändert oder gelöscht werden nur Buchungen, die selbst aus dem Eingang kamen.
 
 (function () {
@@ -238,6 +238,13 @@
           const soll = Math.round(Number(a.betrag !== undefined ? a.betrag : ziel.betrag) * 100);
           if (pos.length && summe !== soll) { fehler.push({ id, grund: 'Summe der Positionen passt nicht zum Betrag' }); return; }
           patch.detailPositionen = pos;
+        }
+        // Mit "neueUnterkategorie": true wird eine noch fehlende
+        // Unterkategorie unter der Kategorie angelegt.
+        if (a.neueUnterkategorie === true && a.unterkategorie) {
+          const kat = a.kategorie !== undefined ? findKategorie(a.kategorie) : ziel.kategorie;
+          if (!kat) { fehler.push({ id, grund: 'Neue Unterkategorie braucht eine Kategorie' }); return; }
+          if (!passendeUnterkategorie(kat, a.unterkategorie)) addUnterkategorie(kat, a.unterkategorie);
         }
         if (a.kategorie !== undefined) {
           const kategorie = a.kategorie ? findKategorie(a.kategorie) : '';

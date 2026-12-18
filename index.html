@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
 <!-- ?v=, APP_VERSION und version.json bei jeder veröffentlichten Änderung erhöhen -->
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -38,7 +38,7 @@
   // Zwischenspeicher. Ist eine neuere Version veröffentlicht (version.json),
   // wird index.html frisch geholt und die Seite einmal neu geladen.
   // APP_VERSION und version.json bei jeder Veröffentlichung zusammen mit ?v= erhöhen.
-  window.APP_VERSION = 6;
+  window.APP_VERSION = 7;
   (function () {
     if (location.protocol === 'file:' || !window.fetch) return;
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
@@ -53,19 +53,19 @@
       .catch(function () { /* offline: alte Version weiterbenutzen */ });
   })();
 </script>
-<script src="js/utils.js?v=6"></script>
-<script src="js/csv.js?v=6"></script>
-<script src="js/store.js?v=6"></script>
-<script src="js/eingang.js?v=6"></script>
-<script src="js/views/miete.js?v=6"></script>
-<script src="js/views/dashboard.js?v=6"></script>
-<script src="js/views/konten.js?v=6"></script>
-<script src="js/views/budget.js?v=6"></script>
-<script src="js/views/sparziele.js?v=6"></script>
-<script src="js/views/import.js?v=6"></script>
-<script src="js/views/auswertung.js?v=6"></script>
-<script src="js/views/buchungen.js?v=6"></script>
-<script src="js/views/einstellungen.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/utils.js?v=7"></script>
+<script src="js/csv.js?v=7"></script>
+<script src="js/store.js?v=7"></script>
+<script src="js/eingang.js?v=7"></script>
+<script src="js/views/miete.js?v=7"></script>
+<script src="js/views/dashboard.js?v=7"></script>
+<script src="js/views/konten.js?v=7"></script>
+<script src="js/views/budget.js?v=7"></script>
+<script src="js/views/sparziele.js?v=7"></script>
+<script src="js/views/import.js?v=7"></script>
+<script src="js/views/auswertung.js?v=7"></script>
+<script src="js/views/buchungen.js?v=7"></script>
+<script src="js/views/einstellungen.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>
