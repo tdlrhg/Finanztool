@@ -11,7 +11,7 @@
 //     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)",
 //     "pruefeDoppelt": true (Kontoauszug-Zeile: überspringen, wenn Konto + Datum + Betrag schon da) } ],
 //   "aenderungen": [ { "id": "eindeutig", "ziel": "<id einer Eingang-Buchung>",
-//     "kategorie": "…" (usw.) oder "loeschen": true } ] }
+//     "kategorie": "…" (usw.), "positionen": [{betrag, beschreibung, kategorie}] oder "loeschen": true } ] }
 // Geändert oder gelöscht werden nur Buchungen, die selbst aus dem Eingang kamen.
 
 (function () {
@@ -225,6 +225,20 @@
         if (a.empfaenger !== undefined) patch.empfaenger = canonicalEmpfaenger(a.empfaenger || '');
         if (a.beschreibung !== undefined) patch.beschreibung = String(a.beschreibung || '');
         if (a.tags !== undefined) patch.tags = Array.isArray(a.tags) ? a.tags : [];
+        // Aufteilen in Einzelpositionen: [{ betrag, beschreibung, kategorie, unterkategorie }]
+        if (a.positionen !== undefined) {
+          if (!Array.isArray(a.positionen)) { fehler.push({ id, grund: 'Positionen ungültig' }); return; }
+          const pos = [];
+          for (const p of a.positionen) {
+            const kat = p.kategorie ? findKategorie(p.kategorie) : '';
+            if (p.kategorie && !kat) { fehler.push({ id, grund: `Kategorie „${p.kategorie}“ unbekannt` }); return; }
+            pos.push({ betrag: Number(p.betrag), beschreibung: String(p.beschreibung || ''), kategorie: kat, unterkategorie: passendeUnterkategorie(kat, p.unterkategorie), datum: ziel.datum, empfaenger: ziel.empfaenger });
+          }
+          const summe = Math.round(pos.reduce((x, p) => x + p.betrag, 0) * 100);
+          const soll = Math.round(Number(a.betrag !== undefined ? a.betrag : ziel.betrag) * 100);
+          if (pos.length && summe !== soll) { fehler.push({ id, grund: 'Summe der Positionen passt nicht zum Betrag' }); return; }
+          patch.detailPositionen = pos;
+        }
         if (a.kategorie !== undefined) {
           const kategorie = a.kategorie ? findKategorie(a.kategorie) : '';
           if (a.kategorie && !kategorie) { fehler.push({ id, grund: `Kategorie „${a.kategorie}“ unbekannt` }); return; }
