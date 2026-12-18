@@ -220,6 +220,30 @@
     return { geaendert, fehler };
   }
 
+  function empfaengerUebersicht(state) {
+    const map = new Map();
+    const zaehle = (name, kategorie, art) => {
+      const key = nameKey(name);
+      if (!key) return;
+      if (!map.has(key)) map.set(key, { name: name.trim(), anzahl: 0, einnahmen: 0, ausgaben: 0, kategorien: {} });
+      const e = map.get(key);
+      e.anzahl++;
+      e[art]++;
+      const k = kategorie || '(ohne)';
+      e.kategorien[k] = (e.kategorien[k] || 0) + 1;
+    };
+    state.transaktionen.forEach(t => {
+      if (istTransfer(t)) return;
+      const art = t.betrag > 0 ? 'einnahmen' : 'ausgaben';
+      if (t.detailPositionen && t.detailPositionen.length) {
+        t.detailPositionen.forEach(p => zaehle(t.empfaenger, p.kategorie, art));
+      } else {
+        zaehle(t.empfaenger, t.kategorie, art);
+      }
+    });
+    return [...map.values()].sort((a, b) => b.anzahl - a.anzahl);
+  }
+
   async function schreibeStatus(handle, fehler) {
     const state = getState();
     const status = {
@@ -235,6 +259,9 @@
         name: k,
         unterkategorien: unterkategorienFuer(k).map(u => u.name || u),
       })),
+      // Pro Empfänger: wie oft welche Kategorie vergeben wurde (ohne Beträge),
+      // damit neue Eingang-Buchungen genauso zugeordnet werden können.
+      empfaenger: empfaengerUebersicht(state),
       eingangBuchungen: state.transaktionen.filter(t => t.eingangId).map(t => ({
         id: t.eingangId, datum: t.datum, betrag: t.betrag, empfaenger: t.empfaenger,
         beschreibung: t.beschreibung, kategorie: t.kategorie, unterkategorie: t.unterkategorie,
