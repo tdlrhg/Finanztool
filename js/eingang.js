@@ -11,7 +11,7 @@
 //     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)",
 //     "pruefeDoppelt": true (Kontoauszug-Zeile: überspringen, wenn Konto + Datum + Betrag schon da) } ],
 //   "aenderungen": [ { "id": "eindeutig", "ziel": "<id einer Eingang-Buchung>",
-//     "kategorie": "…" (usw.), "neueUnterkategorie": true (legt sie an), "positionen": [{betrag, beschreibung, kategorie}] oder "loeschen": true } ] }
+//     "kategorie": "…" (usw.), "neueKategorie"/"neueUnterkategorie": true (legt sie an), "positionen": [{betrag, beschreibung, kategorie}] oder "loeschen": true } ] }
 // Geändert oder gelöscht werden nur Buchungen, die selbst aus dem Eingang kamen.
 
 (function () {
@@ -238,6 +238,12 @@
           const soll = Math.round(Number(a.betrag !== undefined ? a.betrag : ziel.betrag) * 100);
           if (pos.length && summe !== soll) { fehler.push({ id, grund: 'Summe der Positionen passt nicht zum Betrag' }); return; }
           patch.detailPositionen = pos;
+        }
+        // Mit "neueKategorie": true wird eine noch fehlende Kategorie
+        // angelegt – auf einem Mietkonto als Miet-Kategorie.
+        if (a.neueKategorie === true && a.kategorie && !findKategorie(a.kategorie)) {
+          const angelegt = istMietKonto(ziel.kontoId) ? addMietKategorie(a.kategorie) : addKategorie(a.kategorie);
+          if (!angelegt) { fehler.push({ id, grund: `Kategorie „${a.kategorie}“ konnte nicht angelegt werden` }); return; }
         }
         // Mit "neueUnterkategorie": true wird eine noch fehlende
         // Unterkategorie unter der Kategorie angelegt.
