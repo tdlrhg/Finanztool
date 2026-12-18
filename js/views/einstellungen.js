@@ -109,7 +109,7 @@
       const r = eingangErgebnis();
       body.appendChild(mk('p', { style: 'margin-bottom:10px' }, [tx('Verbundener Ordner: '), mk('strong', { text: handle.name })]));
       if (r && r.status === 'ok') {
-        body.appendChild(mk('p', { style: 'margin-bottom:10px', text: `Zuletzt abgerufen: ${r.zeit.toLocaleString('de-DE')}, ${r.neu} neu übernommen. Insgesamt übernommen: ${getState().eingangUebernommen.length}.` }));
+        body.appendChild(mk('p', { style: 'margin-bottom:10px', text: `Zuletzt abgerufen: ${r.zeit.toLocaleString('de-DE')}, ${r.neu} neu übernommen, ${r.geaendert || 0} geändert. Insgesamt übernommen: ${getState().eingangUebernommen.length}.` }));
       } else if (r && r.status === 'keine-erlaubnis') {
         body.appendChild(mk('p', { style: 'margin-bottom:10px', text: 'Der Browser braucht noch deine Erlaubnis für den Ordner.' }));
       } else if (r && r.status === 'fehler') {

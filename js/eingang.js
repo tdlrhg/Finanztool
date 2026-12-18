@@ -8,7 +8,10 @@
 // { "buchungen": [ { "id": "eindeutig", "datum": "YYYY-MM-DD", "betrag": -12.4,
 //     "konto": "Kontoname", "empfaenger": "", "beschreibung": "",
 //     "kategorie": "", "unterkategorie": "", "tags": [],
-//     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)" } ] }
+//     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)" } ],
+//   "aenderungen": [ { "id": "eindeutig", "ziel": "<id einer Eingang-Buchung>",
+//     "kategorie": "…" (usw.) oder "loeschen": true } ] }
+// Geändert oder gelöscht werden nur Buchungen, die selbst aus dem Eingang kamen.
 
 (function () {
   'use strict';
@@ -158,6 +161,65 @@
     return { neu, fehler };
   }
 
+  // Änderungen an Buchungen, die selbst aus dem Eingang stammen. Jede
+  // Änderung hat eine eigene ID und wird genau einmal angewendet.
+  // { "id": "eindeutig", "ziel": "<id der Eingang-Buchung>", "loeschen": true }
+  // oder mit den zu ändernden Feldern: datum, betrag, empfaenger,
+  // beschreibung, kategorie, unterkategorie, tags.
+  function aendern(aenderungen) {
+    const state = getState();
+    const bekannt = new Set(state.eingangUebernommen);
+    const fehler = [];
+    const neueIds = [];
+    let geaendert = 0;
+
+    aenderungen.forEach((a, idx) => {
+      const id = a && typeof a.id === 'string' ? a.id.trim() : '';
+      if (!id) { fehler.push({ id: `Änderung ${idx + 1}`, grund: 'keine ID' }); return; }
+      if (bekannt.has(id)) return;
+      const ziel = state.transaktionen.find(t => t.eingangId && t.eingangId === a.ziel);
+      if (!ziel) {
+        // Ziel noch nicht übernommen: später erneut versuchen, außer es wurde gelöscht
+        if (bekannt.has(a.ziel)) { neueIds.push(id); bekannt.add(id); fehler.push({ id, grund: `Buchung „${a.ziel}“ gibt es nicht mehr`, hinweis: true }); }
+        else fehler.push({ id, grund: `Buchung „${a.ziel || ''}“ noch nicht übernommen` });
+        return;
+      }
+      if (a.loeschen === true) {
+        deleteTransaktion(ziel.id);
+      } else {
+        const patch = {};
+        if (a.datum !== undefined) {
+          if (typeof a.datum !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.datum)) { fehler.push({ id, grund: 'Datum nicht im Format JJJJ-MM-TT' }); return; }
+          patch.datum = a.datum;
+        }
+        if (a.betrag !== undefined) {
+          const betrag = Number(a.betrag);
+          if (!Number.isFinite(betrag) || betrag === 0) { fehler.push({ id, grund: 'Betrag ungültig' }); return; }
+          patch.betrag = betrag;
+        }
+        if (a.empfaenger !== undefined) patch.empfaenger = canonicalEmpfaenger(a.empfaenger || '');
+        if (a.beschreibung !== undefined) patch.beschreibung = String(a.beschreibung || '');
+        if (a.tags !== undefined) patch.tags = Array.isArray(a.tags) ? a.tags : [];
+        if (a.kategorie !== undefined) {
+          const kategorie = a.kategorie ? findKategorie(a.kategorie) : '';
+          if (a.kategorie && !kategorie) { fehler.push({ id, grund: `Kategorie „${a.kategorie}“ unbekannt` }); return; }
+          patch.kategorie = kategorie;
+          patch.kategorieQuelle = kategorie ? 'manuell' : '';
+          patch.unterkategorie = passendeUnterkategorie(kategorie, a.unterkategorie);
+        } else if (a.unterkategorie !== undefined) {
+          patch.unterkategorie = passendeUnterkategorie(ziel.kategorie, a.unterkategorie);
+        }
+        updateTransaktion(ziel.id, patch);
+      }
+      neueIds.push(id);
+      bekannt.add(id);
+      geaendert++;
+    });
+
+    if (neueIds.length) merkeEingangIds(neueIds);
+    return { geaendert, fehler };
+  }
+
   async function schreibeStatus(handle, fehler) {
     const state = getState();
     const status = {
@@ -172,6 +234,10 @@
       kategorien: privateKategorien().map(k => ({
         name: k,
         unterkategorien: unterkategorienFuer(k).map(u => u.name || u),
+      })),
+      eingangBuchungen: state.transaktionen.filter(t => t.eingangId).map(t => ({
+        id: t.eingangId, datum: t.datum, betrag: t.betrag, empfaenger: t.empfaenger,
+        beschreibung: t.beschreibung, kategorie: t.kategorie, unterkategorie: t.unterkategorie,
       })),
     };
     const fh = await handle.getFileHandle(STATUS_DATEI, { create: true });
@@ -193,19 +259,23 @@
         return letztesErgebnis;
       }
       let eintraege = [];
+      let aenderungen = [];
       try {
         const fh = await handle.getFileHandle(EINGANG_DATEI);
         const text = await (await fh.getFile()).text();
         const daten = text.trim() ? JSON.parse(text) : {};
         eintraege = Array.isArray(daten) ? daten : (Array.isArray(daten.buchungen) ? daten.buchungen : []);
+        aenderungen = !Array.isArray(daten) && Array.isArray(daten.aenderungen) ? daten.aenderungen : [];
       } catch (e) {
         if (e && e.name === 'NotFoundError') eintraege = [];
         else { letztesErgebnis = { status: 'fehler', ordner: handle.name, meldung: 'Eingangsdatei nicht lesbar: ' + (e.message || e) }; return letztesErgebnis; }
       }
-      const { neu, fehler } = uebernehmen(eintraege);
+      const { neu, fehler: fehlerNeu } = uebernehmen(eintraege);
+      const { geaendert, fehler: fehlerAend } = aendern(aenderungen);
+      const fehler = [...fehlerNeu, ...fehlerAend];
       try { await schreibeStatus(handle, fehler); } catch (e) { console.warn('Statusdatei nicht geschrieben', e); }
-      letztesErgebnis = { status: 'ok', ordner: handle.name, neu, fehler, zeit: new Date() };
-      if (neu && typeof rerender === 'function') rerender();
+      letztesErgebnis = { status: 'ok', ordner: handle.name, neu, geaendert, fehler, zeit: new Date() };
+      if ((neu || geaendert) && typeof rerender === 'function') rerender();
       return letztesErgebnis;
     } catch (e) {
       letztesErgebnis = { status: 'fehler', meldung: String(e.message || e) };
@@ -234,8 +304,11 @@
     const echteFehler = (r.fehler || []).filter(f => !f.hinweis).length;
     if (echteFehler) {
       el.appendChild(mk('span.eingang-info', {}, ['⚠ ', mk('a', { href: '#einstellungen', text: `${echteFehler} Eingang-Einträge nicht übernommen` })]));
-    } else if (r.neu) {
-      el.appendChild(mk('span.eingang-info', { text: `✓ ${r.neu} ${r.neu === 1 ? 'Buchung' : 'Buchungen'} aus dem Eingang` }));
+    } else if (r.neu || r.geaendert) {
+      const teile = [];
+      if (r.neu) teile.push(`${r.neu} ${r.neu === 1 ? 'Buchung' : 'Buchungen'} neu`);
+      if (r.geaendert) teile.push(`${r.geaendert} geändert`);
+      el.appendChild(mk('span.eingang-info', { text: `✓ Eingang: ${teile.join(', ')}` }));
     }
   }
 
