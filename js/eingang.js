@@ -250,13 +250,31 @@
     const zaehle = (name, kategorie, art) => {
       const key = nameKey(name);
       if (!key) return;
-      if (!map.has(key)) map.set(key, { name: name.trim(), anzahl: 0, einnahmen: 0, ausgaben: 0, kategorien: {} });
+      if (!map.has(key)) map.set(key, { name: name.trim(), anzahl: 0, einnahmen: 0, ausgaben: 0, kategorien: {}, letzte: [] });
       const e = map.get(key);
       e.anzahl++;
       e[art]++;
       const k = kategorie || '(ohne)';
       e.kategorien[k] = (e.kategorien[k] || 0) + 1;
     };
+    // Die letzten Buchungen je Empfänger mit Betrag und Notiz, damit neue
+    // Buchungen (z. B. verschiedene Abos beim selben Anbieter) gleich zugeordnet werden können.
+    const nachDatum = [...state.transaktionen].sort((a, b) => (b.datum || '').localeCompare(a.datum || ''));
+    nachDatum.forEach(t => {
+      if (istTransfer(t)) return;
+      const key = nameKey(t.empfaenger);
+      if (!key) return;
+      if (!map.has(key)) map.set(key, { name: t.empfaenger.trim(), anzahl: 0, einnahmen: 0, ausgaben: 0, kategorien: {}, letzte: [] });
+      const e = map.get(key);
+      if (e.letzte.length >= 8) return;
+      e.letzte.push({
+        datum: t.datum, betrag: t.betrag, beschreibung: t.beschreibung || '',
+        kategorie: t.kategorie || '', unterkategorie: t.unterkategorie || '',
+        ...(t.detailPositionen && t.detailPositionen.length ? {
+          positionen: t.detailPositionen.map(p => ({ betrag: p.betrag, beschreibung: p.beschreibung || p.bezeichnung || '', kategorie: p.kategorie || '' })),
+        } : {}),
+      });
+    });
     state.transaktionen.forEach(t => {
       if (istTransfer(t)) return;
       const art = t.betrag > 0 ? 'einnahmen' : 'ausgaben';
@@ -306,6 +324,10 @@
         ...kontoAbdeckung(state, k.id),
       })),
       kategorien: privateKategorien().map(k => ({
+        name: k,
+        unterkategorien: unterkategorienFuer(k).map(u => u.name || u),
+      })),
+      mietKategorien: mietKategorienListe().map(k => ({
         name: k,
         unterkategorien: unterkategorienFuer(k).map(u => u.name || u),
       })),
