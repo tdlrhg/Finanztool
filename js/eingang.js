@@ -8,7 +8,8 @@
 // { "buchungen": [ { "id": "eindeutig", "datum": "YYYY-MM-DD", "betrag": -12.4,
 //     "konto": "Kontoname", "empfaenger": "", "beschreibung": "",
 //     "kategorie": "", "unterkategorie": "", "tags": [],
-//     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)" } ],
+//     "typ": "buchung" | "transfer", "gegenkonto": "Kontoname (nur bei transfer)",
+//     "pruefeDoppelt": true (Kontoauszug-Zeile: überspringen, wenn Konto + Datum + Betrag schon da) } ],
 //   "aenderungen": [ { "id": "eindeutig", "ziel": "<id einer Eingang-Buchung>",
 //     "kategorie": "…" (usw.) oder "loeschen": true } ] }
 // Geändert oder gelöscht werden nur Buchungen, die selbst aus dem Eingang kamen.
@@ -102,6 +103,8 @@
     const fehler = [];
     const neueIds = [];
     let neu = 0;
+    let doppelt = 0;
+    let vorhandene = null;
 
     eintraege.forEach((e, idx) => {
       const id = e && typeof e.id === 'string' ? e.id.trim() : '';
@@ -120,6 +123,28 @@
         const gegen = kontoNachName(e.gegenkonto);
         if (!gegen) { fehler.push({ id, grund: `Gegenkonto „${e.gegenkonto || ''}“ gibt es nicht` }); return; }
         gegenkontoId = gegen.id;
+      }
+
+      // Kontoauszug-Zeilen: schon vorhandene Buchung (Konto + Datum + Betrag)
+      // nicht doppelt anlegen. Jede vorhandene Buchung zählt nur einmal, damit
+      // zwei echte gleiche Zahlungen am selben Tag beide ankommen.
+      if (e.pruefeDoppelt === true) {
+        const key = `${konto.id}|${datum}|${Math.round(betrag * 100)}`;
+        if (!vorhandene) {
+          vorhandene = new Map();
+          state.transaktionen.forEach(t => {
+            const k = `${t.kontoId}|${t.datum}|${Math.round(Number(t.betrag) * 100)}`;
+            vorhandene.set(k, (vorhandene.get(k) || 0) + 1);
+          });
+        }
+        const rest = vorhandene.get(key) || 0;
+        if (rest > 0) {
+          vorhandene.set(key, rest - 1);
+          neueIds.push(id);
+          bekannt.add(id);
+          doppelt++;
+          return;
+        }
       }
 
       const empfaenger = canonicalEmpfaenger(e.empfaenger || '');
@@ -158,7 +183,7 @@
     });
 
     if (neueIds.length) merkeEingangIds(neueIds);
-    return { neu, fehler };
+    return { neu, doppelt, fehler };
   }
 
   // Änderungen an Buchungen, die selbst aus dem Eingang stammen. Jede
@@ -244,16 +269,41 @@
     return [...map.values()].sort((a, b) => b.anzahl - a.anzahl);
   }
 
-  async function schreibeStatus(handle, fehler) {
+  // Pro Konto: Buchungen je Monat und wie viele noch keine Kategorie haben
+  // (nur Anzahlen, keine Beträge).
+  function kontoAbdeckung(state, kontoId) {
+    const monate = {};
+    let ohneKategorie = 0;
+    let erste = '';
+    let letzte = '';
+    state.transaktionen.forEach(t => {
+      if (t.kontoId !== kontoId) return;
+      const m = monthKey(t.datum);
+      if (m) monate[m] = (monate[m] || 0) + 1;
+      if (t.datum && (!erste || t.datum < erste)) erste = t.datum;
+      if (t.datum && t.datum > letzte) letzte = t.datum;
+      if (istTransfer(t)) return;
+      const positionen = t.detailPositionen || [];
+      const offen = positionen.length ? positionen.some(p => !p.kategorie) : !t.kategorie;
+      if (offen) ohneKategorie++;
+    });
+    const sortiert = {};
+    Object.keys(monate).sort().forEach(m => { sortiert[m] = monate[m]; });
+    return { ersteBuchung: erste, letzteBuchung: letzte, ohneKategorie, monate: sortiert };
+  }
+
+  async function schreibeStatus(handle, fehler, lauf = {}) {
     const state = getState();
     const status = {
       stand: new Date().toISOString(),
+      letzterLauf: lauf,
       uebernommen: state.eingangUebernommen,
       fehler,
       konten: state.konten.map(k => ({
         name: k.name,
         typ: k.typ,
         ...(k.typ === 'bargeld' ? { saldo: Math.round(kontoSaldo(k.id) * 100) / 100 } : {}),
+        ...kontoAbdeckung(state, k.id),
       })),
       kategorien: privateKategorien().map(k => ({
         name: k,
@@ -297,11 +347,11 @@
         if (e && e.name === 'NotFoundError') eintraege = [];
         else { letztesErgebnis = { status: 'fehler', ordner: handle.name, meldung: 'Eingangsdatei nicht lesbar: ' + (e.message || e) }; return letztesErgebnis; }
       }
-      const { neu, fehler: fehlerNeu } = uebernehmen(eintraege);
+      const { neu, doppelt, fehler: fehlerNeu } = uebernehmen(eintraege);
       const { geaendert, fehler: fehlerAend } = aendern(aenderungen);
       const fehler = [...fehlerNeu, ...fehlerAend];
-      try { await schreibeStatus(handle, fehler); } catch (e) { console.warn('Statusdatei nicht geschrieben', e); }
-      letztesErgebnis = { status: 'ok', ordner: handle.name, neu, geaendert, fehler, zeit: new Date() };
+      try { await schreibeStatus(handle, fehler, { neu, doppelt, geaendert }); } catch (e) { console.warn('Statusdatei nicht geschrieben', e); }
+      letztesErgebnis = { status: 'ok', ordner: handle.name, neu, doppelt, geaendert, fehler, zeit: new Date() };
       if ((neu || geaendert) && typeof rerender === 'function') rerender();
       return letztesErgebnis;
     } catch (e) {
@@ -331,9 +381,10 @@
     const echteFehler = (r.fehler || []).filter(f => !f.hinweis).length;
     if (echteFehler) {
       el.appendChild(mk('span.eingang-info', {}, ['⚠ ', mk('a', { href: '#einstellungen', text: `${echteFehler} Eingang-Einträge nicht übernommen` })]));
-    } else if (r.neu || r.geaendert) {
+    } else if (r.neu || r.geaendert || r.doppelt) {
       const teile = [];
       if (r.neu) teile.push(`${r.neu} ${r.neu === 1 ? 'Buchung' : 'Buchungen'} neu`);
+      if (r.doppelt) teile.push(`${r.doppelt} schon vorhanden`);
       if (r.geaendert) teile.push(`${r.geaendert} geändert`);
       el.appendChild(mk('span.eingang-info', { text: `✓ Eingang: ${teile.join(', ')}` }));
     }
