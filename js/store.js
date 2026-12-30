@@ -174,6 +174,8 @@
 
   function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    // Für die automatische Sicherung in den Eingang-Ordner (js/eingang.js)
+    try { window.dispatchEvent(new Event('finanztool-gespeichert')); } catch (e) { /* ältere Browser */ }
   }
 
   function getState() {

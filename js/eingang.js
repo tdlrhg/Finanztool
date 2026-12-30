@@ -19,6 +19,10 @@
 
   const EINGANG_DATEI = 'finanztool-eingang.json';
   const STATUS_DATEI = 'finanztool-status.json';
+  // Vollständige Kopie der Daten (gleiches Format wie der Export unter
+  // Einstellungen > Daten), damit der aktuelle Stand außerhalb des Browsers lesbar ist.
+  const EXPORT_DATEI = 'finanztool-export.json';
+  const EXPORT_VERZOEGERUNG_MS = 5000;
   const DB_NAME = 'finanztool_eingang';
   const DB_STORE = 'handles';
   const HANDLE_KEY = 'ordner';
@@ -372,6 +376,32 @@
     await w.close();
   }
 
+  async function schreibeExport(handle) {
+    const fh = await handle.getFileHandle(EXPORT_DATEI, { create: true });
+    const w = await fh.createWritable();
+    await w.write(JSON.stringify(getState(), null, 2));
+    await w.close();
+  }
+
+  // Nach jeder Änderung (gebündelt) den Export erneuern, ohne nach
+  // Erlaubnis zu fragen: Ist der Ordner gerade nicht freigegeben, passiert nichts.
+  let exportTimer = null;
+  async function exportJetzt() {
+    exportTimer = null;
+    try {
+      const handle = await ladeHandle();
+      if (!handle || !(await erlaubnis(handle, false))) return;
+      await schreibeExport(handle);
+    } catch (e) {
+      console.warn('Export nicht geschrieben', e);
+    }
+  }
+  function exportPlanen() {
+    if (!unterstuetzt()) return;
+    if (exportTimer) clearTimeout(exportTimer);
+    exportTimer = setTimeout(exportJetzt, EXPORT_VERZOEGERUNG_MS);
+  }
+
   // Liest die Eingangsdatei. interaktiv = durch Klick ausgelöst, darf also
   // nach der Erlaubnis fragen. Ergebnis landet in letztesErgebnis.
   async function abrufen(interaktiv = false) {
@@ -400,6 +430,7 @@
       const { geaendert, fehler: fehlerAend } = aendern(aenderungen);
       const fehler = [...fehlerNeu, ...fehlerAend];
       try { await schreibeStatus(handle, fehler, { neu, doppelt, geaendert }); } catch (e) { console.warn('Statusdatei nicht geschrieben', e); }
+      try { await schreibeExport(handle); } catch (e) { console.warn('Export nicht geschrieben', e); }
       letztesErgebnis = { status: 'ok', ordner: handle.name, neu, doppelt, geaendert, fehler, zeit: new Date() };
       if ((neu || geaendert) && typeof rerender === 'function') rerender();
       return letztesErgebnis;
@@ -452,7 +483,9 @@
   window.eingangUebernehmen = uebernehmen;
 
   window.addEventListener('DOMContentLoaded', () => { abrufen(false); });
+  window.addEventListener('finanztool-gespeichert', exportPlanen);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') abrufen(false);
+    else if (exportTimer) { clearTimeout(exportTimer); exportJetzt(); }
   });
 })();
